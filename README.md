@@ -2,7 +2,7 @@
 
 A simple and powerful API for video processing using FFmpeg. Perform merge, conversion, compression, and trimming operations asynchronously.
 
-> 🇧🇷 **[Versão em português disponível aqui](README.md)**
+> 🇧🇷 **[Versão em português disponível aqui](README.pt-br.md)**
 
 ## ✨ Features
 
@@ -426,22 +426,11 @@ dotnet watch --project src/
 
 ## 🔄 CI/CD Quality Pipelines
 
-This project includes automated GitHub Actions workflows that run on self-hosted runners:
+Automated quality checks run on GitHub-hosted `ubuntu-latest` runners (no self-hosted runner needed; free for public repositories):
 
-### Build Pipeline
-- **Trigger**: All pushes to `main` and `develop` branches
-- **Purpose**: Validates application builds successfully
-- **Runner**: Self-hosted
-
-### Unit Tests Pipeline
-- **Trigger**: Pull requests to `main` and `develop` branches  
-- **Purpose**: Runs all unit tests to ensure code quality
-- **Runner**: Self-hosted
-
-### Integration Tests Pipeline
-- **Trigger**: Pull requests to `main` and `develop` branches
-- **Purpose**: Runs full integration tests with Docker services
-- **Runner**: Self-hosted
+- **Build** (`ci.yml`): runs on all pushes and pull requests to `main`/`develop`, builds in Release mode and shares compiled output with the test jobs.
+- **Unit Tests**: runs on pull requests using the build artifact and uploads TRX results.
+- **Integration Tests**: runs on pull requests with Docker Compose v2 managed by the test fixture and uploads TRX results.
 
 > 📖 **For detailed workflow documentation**, see [GitHub Actions Guide](docs/github-actions.md)
 

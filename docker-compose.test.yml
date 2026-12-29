@@ -2,7 +2,7 @@ services:
   video-processing-api-test:
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: dockerfile
     ports:
       - "5002:80"  # Use different port to avoid conflicts
     volumes:

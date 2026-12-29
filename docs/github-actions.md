@@ -1,84 +1,29 @@
 # GitHub Actions Workflows
 
-This repository includes automated quality pipelines using GitHub Actions that run on self-hosted runners.
+CI runs on **GitHub-hosted `ubuntu-latest` runners** — no self-hosted runner registration is required. This works on a free GitHub account for public repositories (GitHub-hosted minutes are free for public repos; private repos have a monthly free allowance).
 
-## Workflows Overview
+## Workflow: `ci.yml`
 
-### 1. Build Application (`build.yml`)
+All jobs declare `permissions: contents: read`, job-level `timeout-minutes`, `persist-credentials: false` on checkout, and a workflow `concurrency` group that cancels superseded PR runs.
 
-**Triggers:**
-- All pushes to `main` and `develop` branches
-- All pull requests targeting `main` and `develop` branches
+| Job | Trigger | Runner | What it does |
+| --- | --- | --- | --- |
+| `build` | All pushes and PRs to `main`/`develop` | `ubuntu-latest` | `dotnet restore` + `dotnet build --configuration Release`, uploads `build-output` (retention: 1 day) |
+| `unit-tests` | PRs to `main`/`develop` (`needs: build`) | `ubuntu-latest` | Restores NuGet assets and runs `VideoProcessingApi.UnitTests` with `--no-build` using the build artifact; uploads TRX results (retention: 7 days) |
+| `integration-tests` | PRs to `main`/`develop` (`needs: build`) | `ubuntu-latest` | Restores NuGet assets and runs `VideoProcessingApi.IntegrationTests` with `--no-build`; uploads TRX results (retention: 7 days) |
 
-**Purpose:**
-- Validates that the application builds successfully
-- Restores dependencies and builds in Release configuration
-- Uploads build artifacts for debugging if needed
+The build job runs once per push/PR; test jobs reuse its compiled output instead of rebuilding the solution three extra times.
 
-**Steps:**
-1. Checkout code
-2. Setup .NET 8.0 SDK
-3. Restore NuGet packages
-4. Build application in Release mode
-5. Upload build artifacts (retention: 1 day)
+## Integration Test Environment
 
-### 2. Unit Tests (`unit-tests.yml`)
+`ubuntu-latest` includes Docker Engine and Docker Compose v2 (`docker compose`). The workflow does **not** start Compose manually: `DockerComposeFixture` manages the full lifecycle (`down --volumes`, creating test directories, `up -d --build`, and polling `http://localhost:5002/health` for up to 5 minutes, then `down --volumes` and directory cleanup on disposal). This avoids fixed `sleep` delays, Compose v1 dependency, and leftover volumes or test directories.
 
-**Triggers:**
-- Pull requests targeting `main` and `develop` branches
+`docker-compose.test.yml` and `docker-compose.yml` reference `dockerfile: dockerfile` to match the tracked lowercase filename on case-sensitive Linux runners.
 
-**Purpose:**
-- Runs all unit tests in the `VideoProcessingApi.UnitTests` project
-- Ensures code changes don't break existing functionality
-- Generates test reports for review
+## Fork Pull Requests
 
-**Steps:**
-1. Checkout code
-2. Setup .NET 8.0 SDK
-3. Restore dependencies
-4. Build application
-5. Run unit tests with detailed logging
-6. Upload test results (retention: 7 days)
+Fork PRs run on ephemeral GitHub-hosted VMs with a read-only `GITHUB_TOKEN` and no repository secrets; checked-out contributor code cannot persistently compromise a host. No `self-hosted` runner is used, so the self-hosted fork-PR risk does not apply.
 
-### 3. Integration Tests (`integration-tests.yml`)
+## Test Results and Monitoring
 
-**Triggers:**
-- Pull requests targeting `main` and `develop` branches
-
-**Purpose:**
-- Runs full integration tests with Docker services
-- Tests API endpoints and database interactions
-- Validates the complete application stack
-
-**Steps:**
-1. Checkout code
-2. Setup .NET 8.0 SDK
-3. Restore dependencies
-4. Build application
-5. Start Docker services for testing
-6. Run integration tests
-7. Stop Docker services (cleanup)
-8. Upload test results (retention: 7 days)
-
-## Self-Hosted Runner Requirements
-
-All workflows are configured to run on `self-hosted` runners. Ensure your runner has:
-
-- .NET 8.0 SDK
-- Docker and Docker Compose
-- Sufficient storage for build artifacts
-- Network access to restore NuGet packages
-
-## Test Results
-
-Test results are uploaded as artifacts and can be downloaded from the Actions tab:
-- Unit test results: Available for 7 days
-- Integration test results: Available for 7 days
-- Build artifacts: Available for 1 day
-
-## Monitoring
-
-Check the Actions tab in your GitHub repository to monitor:
-- Build status for all commits
-- Test results for pull requests
-- Performance trends and failure patterns
+Download TRX artifacts (`unit-test-results`, `integration-test-results`) from the Actions tab of a workflow run; build outputs are kept for 1 day and test results for 7 days. Use the Actions tab to monitor build status on pushes and test results on PRs.
