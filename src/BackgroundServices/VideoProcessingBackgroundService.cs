@@ -82,102 +82,122 @@ public class VideoProcessingBackgroundService : BackgroundService
 
     private async Task ProcessPendingJobsAsync(CancellationToken cancellationToken)
     {
-        using var scope = _serviceProvider.CreateScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<JobDbContext>();
-        var ffmpegService = scope.ServiceProvider.GetRequiredService<IFFmpegService>();
+        List<Guid> pendingJobIds;
+        using (var scope = _serviceProvider.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<JobDbContext>();
+            pendingJobIds = await dbContext.Jobs
+                .Where(j => j.Status == JobStatus.Pending && !j.IsCanceled)
+                .OrderBy(j => j.CreatedAt)
+                .Take(10)
+                .Select(j => j.Id)
+                .ToListAsync(cancellationToken);
+        }
 
-        var pendingJobs = await dbContext.Jobs
-            .Where(j => j.Status == JobStatus.Pending && !j.IsCanceled)
-            .OrderBy(j => j.CreatedAt)
-            .Take(10)
-            .ToListAsync(cancellationToken);
-
-        var tasks = pendingJobs.Select(job => ProcessJobAsync(job, ffmpegService, dbContext, cancellationToken));
+        var tasks = pendingJobIds.Select(jobId => ProcessJobAsync(jobId, cancellationToken));
         await Task.WhenAll(tasks);
     }
 
-    private async Task ProcessJobAsync(VideoJob job, IFFmpegService ffmpegService, JobDbContext dbContext, CancellationToken cancellationToken)
+    private async Task ProcessJobAsync(Guid jobId, CancellationToken cancellationToken)
     {
         await _semaphore.WaitAsync(cancellationToken);
-        
+
         try
         {
-            _logger.LogInformation("Starting processing for job {JobId}", job.Id);
-            
-            job.Status = JobStatus.Processing;
-            job.StartedAt = DateTime.UtcNow;
+            using var scope = _serviceProvider.CreateScope();
+            var dbContext = scope.ServiceProvider.GetRequiredService<JobDbContext>();
+            var ffmpegService = scope.ServiceProvider.GetRequiredService<IFFmpegService>();
+
+            var job = await dbContext.Jobs.FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+            if (job == null || job.Status != JobStatus.Pending || job.IsCanceled)
+            {
+                return;
+            }
+
+            try
+            {
+                _logger.LogInformation("Starting processing for job {JobId}", job.Id);
+
+                job.Status = JobStatus.Processing;
+                job.StartedAt = DateTime.UtcNow;
+                await dbContext.SaveChangesAsync(cancellationToken);
+
+                // Resolve processed directory from Api settings; fallback to ./processed if empty
+                var apiSettings = _serviceProvider.GetRequiredService<IOptions<ApiSettings>>().Value;
+                var processedDir = string.IsNullOrWhiteSpace(apiSettings.ProcessedPath)
+                    ? Path.Combine(AppContext.BaseDirectory, "processed")
+                    : apiSettings.ProcessedPath;
+
+                Directory.CreateDirectory(processedDir);
+                var outputPath = Path.Combine(processedDir, $"{job.Id}.mp4");
+
+                switch (job.ProcessingType)
+                {
+                    case ProcessingType.Merge:
+                        await ffmpegService.MergeVideosAsync(job.InputFilePaths, outputPath, job.Options);
+                        break;
+                    case ProcessingType.Convert:
+                    {
+                        if (!job.InputFilePaths.Any())
+                            throw new InvalidOperationException("No input files provided for Convert operation");
+
+                        var input = job.InputFilePaths.First();
+                        await ffmpegService.ConvertVideoAsync(input, outputPath, job.Options!);
+                        break;
+                    }
+                    case ProcessingType.Compress:
+                    {
+                        if (!job.InputFilePaths.Any())
+                            throw new InvalidOperationException("No input files provided for Compress operation");
+
+                        var input = job.InputFilePaths.First();
+                        await ffmpegService.CompressVideoAsync(input, outputPath, job.Options!);
+                        break;
+                    }
+                    case ProcessingType.Trim:
+                    {
+                        if (!job.InputFilePaths.Any())
+                            throw new InvalidOperationException("No input files provided for Trim operation");
+
+                        if (job.Options?.StartTime == null || job.Options.EndTime == null)
+                            throw new InvalidOperationException("Trim operation requires StartTime and EndTime in Options");
+
+                        var input = job.InputFilePaths.First();
+                        await ffmpegService.TrimVideoAsync(input, outputPath, job.Options!.StartTime!.Value, job.Options.EndTime!.Value);
+                        break;
+                    }
+                }
+
+                job.Status = JobStatus.Completed;
+                job.OutputFilePath = outputPath;
+                job.FinishedAt = DateTime.UtcNow;
+                job.ProcessingDuration = job.FinishedAt - job.StartedAt;
+
+                if (File.Exists(outputPath))
+                {
+                    job.OutputFileSizeBytes = new FileInfo(outputPath).Length;
+                }
+
+                _logger.LogInformation("Completed processing for job {JobId}", job.Id);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to process job {JobId}", job.Id);
+
+                job.Status = JobStatus.Failed;
+                job.ErrorMessage = ex.Message;
+                job.FinishedAt = DateTime.UtcNow;
+                job.RetryCount++;
+            }
+
             await dbContext.SaveChangesAsync(cancellationToken);
-
-            // Resolve processed directory from Api settings; fallback to ./processed if empty
-            var apiSettings = _serviceProvider.GetRequiredService<IOptions<ApiSettings>>().Value;
-            var processedDir = string.IsNullOrWhiteSpace(apiSettings.ProcessedPath)
-                ? Path.Combine(AppContext.BaseDirectory, "processed")
-                : apiSettings.ProcessedPath;
-
-            Directory.CreateDirectory(processedDir);
-            var outputPath = Path.Combine(processedDir, $"{job.Id}.mp4");
-            
-            switch (job.ProcessingType)
-            {
-                case ProcessingType.Merge:
-                    await ffmpegService.MergeVideosAsync(job.InputFilePaths, outputPath, job.Options);
-                    break;
-                case ProcessingType.Convert:
-                {
-                    if (!job.InputFilePaths.Any())
-                        throw new InvalidOperationException("No input files provided for Convert operation");
-
-                    var input = job.InputFilePaths.First();
-                    await ffmpegService.ConvertVideoAsync(input, outputPath, job.Options!);
-                    break;
-                }
-                case ProcessingType.Compress:
-                {
-                    if (!job.InputFilePaths.Any())
-                        throw new InvalidOperationException("No input files provided for Compress operation");
-
-                    var input = job.InputFilePaths.First();
-                    await ffmpegService.CompressVideoAsync(input, outputPath, job.Options!);
-                    break;
-                }
-                case ProcessingType.Trim:
-                {
-                    if (!job.InputFilePaths.Any())
-                        throw new InvalidOperationException("No input files provided for Trim operation");
-
-                    if (job.Options?.StartTime == null || job.Options.EndTime == null)
-                        throw new InvalidOperationException("Trim operation requires StartTime and EndTime in Options");
-
-                    var input = job.InputFilePaths.First();
-                    await ffmpegService.TrimVideoAsync(input, outputPath, job.Options!.StartTime!.Value, job.Options.EndTime!.Value);
-                    break;
-                }
-            }
-
-            job.Status = JobStatus.Completed;
-            job.OutputFilePath = outputPath;
-            job.FinishedAt = DateTime.UtcNow;
-            job.ProcessingDuration = job.FinishedAt - job.StartedAt;
-            
-            if (File.Exists(outputPath))
-            {
-                job.OutputFileSizeBytes = new FileInfo(outputPath).Length;
-            }
-
-            _logger.LogInformation("Completed processing for job {JobId}", job.Id);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to process job {JobId}", job.Id);
-            
-            job.Status = JobStatus.Failed;
-            job.ErrorMessage = ex.Message;
-            job.FinishedAt = DateTime.UtcNow;
-            job.RetryCount++;
+            _logger.LogError(ex, "Error saving state for job {JobId}", jobId);
         }
         finally
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
             _semaphore.Release();
         }
     }

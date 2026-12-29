@@ -3,7 +3,7 @@ services:
     container_name: viprocAPI
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: dockerfile
     ports:
       - "5000:80"
       - "5001:443"
@@ -20,7 +20,7 @@ services:
       - FFmpeg__BinaryPath=/usr/bin/ffmpeg
       - Security__ApiKeys__0="${API_KEY}"
       - Logging__LogLevel__Default=Information
-      - RateLimit__MaxRequestsPerMinute=30
+      - Security__RateLimit__MaxRequestsPerMinute=30
     depends_on:
       - minio
     restart: unless-stopped
@@ -31,7 +31,7 @@ services:
       retries: 3
 
   minio:
-    image: minio/minio:latest
+    image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z
     ports:
       - "9005:9000" 
       - "9006:9001"

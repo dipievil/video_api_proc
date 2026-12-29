@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
 using VideoProcessingApi.DTOs;
 using VideoProcessingApi.Interfaces;
@@ -37,6 +38,23 @@ public class JobsController : ControllerBase
             if ((request.Files == null || !request.Files.Any()) && Request?.Form?.Files != null && Request.Form.Files.Any())
             {
                 request.Files = Request.Form.Files.ToList();
+            }
+
+            // Parse Options sent as a JSON string in multipart/form-data (documented API format).
+            if (request.Options == null && Request?.Form?.TryGetValue("options", out var optionsJson) == true &&
+                !string.IsNullOrWhiteSpace(optionsJson))
+            {
+                try
+                {
+                    request.Options = JsonSerializer.Deserialize<ProcessingOptions>(optionsJson!, new JsonSerializerOptions
+                    {
+                        PropertyNameCaseInsensitive = true
+                    });
+                }
+                catch (JsonException ex)
+                {
+                    return BadRequest(new { error = $"Invalid Options JSON: {ex.Message}" });
+                }
             }
 
             // Validate that at least one file was uploaded

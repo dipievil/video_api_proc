@@ -137,6 +137,8 @@ builder.Services.AddHealthChecks()
 builder.WebHost.ConfigureKestrel(options =>
 {
     options.ListenAnyIP(80);
+    // Allow multi-video uploads larger than Kestrel's 30 MB default.
+    options.Limits.MaxRequestBodySize = 100 * 1024 * 1024;
 });
 
 var app = builder.Build();
