@@ -4,6 +4,7 @@ on:
   push:
   pull_request:
     branches: [main, develop]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -53,7 +54,7 @@ jobs:
   unit-tests:
     name: Run Unit Tests
     needs: build
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
 
@@ -93,7 +94,7 @@ jobs:
   integration-tests:
     name: Run Integration Tests
     needs: build
-    if: github.event_name == 'pull_request'
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
