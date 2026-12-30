@@ -447,6 +447,16 @@ Total tests: 15
 ✅ All integration tests passed!
 ```
 
+## 🔄 Pipelines de Qualidade (CI/CD)
+
+Os checks automatizados rodam em runners hospedados pelo GitHub (`ubuntu-latest`), sem necessidade de self-hosted runner (gratuito para repositórios públicos):
+
+- **Build** (`ci.yml`): executa em todos os pushes e pull requests para `main`/`develop`, compila em Release e compartilha os binários com os jobs de teste.
+- **Testes unitários**: executam em pull requests usando o artefato do build e publicam resultados TRX.
+- **Testes de integração**: executam em pull requests com Docker Compose v2 gerenciado pelo fixture de testes e publicam resultados TRX.
+
+> 📖 **Documentação detalhada**: veja o [Guia de GitHub Actions](docs/github-actions.md)
+
 ## 🔒 Segurança
 
 - Use HTTPS em produção

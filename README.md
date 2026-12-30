@@ -2,7 +2,7 @@
 
 A simple and powerful API for video processing using FFmpeg. Perform merge, conversion, compression, and trimming operations asynchronously.
 
-> 🇧🇷 **[Versão em português disponível aqui](README.md)**
+> 🇧🇷 **[Versão em português disponível aqui](README.pt-br.md)**
 
 ## ✨ Features
 
@@ -423,6 +423,16 @@ dotnet run --project src/
 # Watch for changes
 dotnet watch --project src/
 ```
+
+## 🔄 CI/CD Quality Pipelines
+
+Automated quality checks run on GitHub-hosted `ubuntu-latest` runners (no self-hosted runner needed; free for public repositories):
+
+- **Build** (`ci.yml`): runs on all pushes and pull requests to `main`/`develop`, builds in Release mode and shares compiled output with the test jobs.
+- **Unit Tests**: runs on pull requests using the build artifact and uploads TRX results.
+- **Integration Tests**: runs on pull requests with Docker Compose v2 managed by the test fixture and uploads TRX results.
+
+> 📖 **For detailed workflow documentation**, see [GitHub Actions Guide](docs/github-actions.md)
 
 ## 📞 Support
 
