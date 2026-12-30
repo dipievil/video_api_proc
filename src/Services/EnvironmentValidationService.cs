@@ -70,18 +70,23 @@ public class EnvironmentValidationService : IEnvironmentValidationService
     {
         var status = new DatabaseStatus
         {
-            Provider = "SQLite",
-            ConnectionString = _dbContext.Database.GetConnectionString() ?? "Not configured"
+            Provider = "SQLite"
         };
 
         try
         {
+            var isRelational = _dbContext.Database.IsRelational();
+            status.ConnectionString = isRelational
+                ? _dbContext.Database.GetConnectionString() ?? "Not configured"
+                : "In-memory database";
             await _dbContext.Database.CanConnectAsync();
             status.IsAvailable = true;
             status.Status = "Connected";
             
             // Get additional database info
-            var migrations = await _dbContext.Database.GetPendingMigrationsAsync();
+            var migrations = isRelational
+                ? await _dbContext.Database.GetPendingMigrationsAsync()
+                : Enumerable.Empty<string>();
             status.Details["PendingMigrations"] = migrations.Count();
             status.Details["DatabaseExists"] = await _dbContext.Database.CanConnectAsync();
         }

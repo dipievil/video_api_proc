@@ -1,3 +1,24 @@
 {
-  "$schema": "https://docs.renovatebot.com/renovate-schema.json"
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "packageRules": [
+    {
+      "matchPackageNames": [
+        "Microsoft.EntityFrameworkCore.Sqlite",
+        "Microsoft.EntityFrameworkCore.Design",
+        "Microsoft.EntityFrameworkCore.Tools",
+        "Microsoft.EntityFrameworkCore.InMemory",
+        "Microsoft.Extensions.Diagnostics.HealthChecks.EntityFrameworkCore",
+        "Microsoft.AspNetCore.Mvc.Testing",
+        "System.Text.Json"
+      ],
+      "allowedVersions": "<9"
+    },
+    {
+      "matchPackageNames": [
+        "Microsoft.Extensions.Logging.Abstractions",
+        "Microsoft.Extensions.Options"
+      ],
+      "allowedVersions": "<10"
+    }
+  ]
 }

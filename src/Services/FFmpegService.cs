@@ -26,12 +26,61 @@ public class FFmpegService : IFFmpegService
     {
         var quality = options?.Quality ?? _settings.DefaultQuality;
         var inputList = string.Join(" ", inputPaths.Select((path, index) => $"-i \"{path}\""));
-        var filterComplex = string.Join("", inputPaths.Select((_, index) => $"[{index}:v][{index}:a]"));
-        filterComplex += $"concat=n={inputPaths.Count}:v=1:a=1[outv][outa]";
 
-        var arguments = $"{inputList} -filter_complex \"{filterComplex}\" -map \"[outv]\" -map \"[outa]\" -c:v libx264 -preset {quality} -c:a aac \"{outputPath}\"";
+        var allHaveAudio = inputPaths.Any();
+        foreach (var path in inputPaths)
+        {
+            if (!await HasAudioStreamAsync(path))
+            {
+                allHaveAudio = false;
+                break;
+            }
+        }
+
+        string filterComplex;
+        string arguments;
+        if (allHaveAudio)
+        {
+            filterComplex = string.Join("", inputPaths.Select((_, index) => $"[{index}:v][{index}:a]"));
+            filterComplex += $"concat=n={inputPaths.Count}:v=1:a=1[outv][outa]";
+            arguments = $"{inputList} -filter_complex \"{filterComplex}\" -map \"[outv]\" -map \"[outa]\" -c:v libx264 -preset {quality} -c:a aac \"{outputPath}\"";
+        }
+        else
+        {
+            filterComplex = string.Join("", inputPaths.Select((_, index) => $"[{index}:v]"));
+            filterComplex += $"concat=n={inputPaths.Count}:v=1:a=0[outv]";
+            arguments = $"{inputList} -filter_complex \"{filterComplex}\" -map \"[outv]\" -c:v libx264 -preset {quality} -an \"{outputPath}\"";
+        }
 
         return await ExecuteFFmpegAsync(arguments);
+    }
+
+    private async Task<bool> HasAudioStreamAsync(string filePath)
+    {
+        try
+        {
+            var probePath = _settings.BinaryPath.Replace("ffmpeg", "ffprobe");
+            using var process = new Process();
+            process.StartInfo = new ProcessStartInfo
+            {
+                FileName = probePath,
+                Arguments = $"-v error -select_streams a -show_entries stream=index -of csv=p=0 \"{filePath}\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            process.Start();
+            var output = await process.StandardOutput.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            return process.ExitCode == 0 && !string.IsNullOrWhiteSpace(output);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Could not probe audio streams for {FilePath}", filePath);
+            return false;
+        }
     }
 
     public async Task<string> ConvertVideoAsync(string inputPath, string outputPath, ProcessingOptions options)
