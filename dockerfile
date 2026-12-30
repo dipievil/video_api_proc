@@ -8,7 +8,7 @@ RUN apt-get update && \
     apt-get install -y ffmpeg curl && \
     rm -rf /var/lib/apt/lists/*
 
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY ["src/video_api_proc.csproj", "src/"]
 RUN dotnet restore "src/video_api_proc.csproj"
